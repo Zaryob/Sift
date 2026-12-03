@@ -7,6 +7,9 @@ import AppKit
 
 extension Notification.Name {
     public static let siftHandleDeepLink = Notification.Name("siftHandleDeepLink")
+    public static let siftNewFeed = Notification.Name("siftNewFeed")
+    public static let siftRefreshFeeds = Notification.Name("siftRefreshFeeds")
+    public static let siftOpenBriefing = Notification.Name("siftOpenBriefing")
 }
 
 #if os(macOS)
@@ -62,10 +65,7 @@ struct SiftApp: App {
         #if os(macOS)
         if CommandLine.arguments.contains("--background-refresh") {
             Task {
-                do {
-                    let service = FeedRefreshService()
-                    await service.refreshAllFeeds()
-                }
+                await FeedRefreshService.shared.refreshAllFeeds(isBackground: true)
                 exit(0)
             }
         }
@@ -74,6 +74,7 @@ struct SiftApp: App {
         if UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") {
             NotificationManager.shared.requestAuthorization()
         }
+        BackgroundFeedScheduler.shared.syncOnLaunch()
         #endif
     }
 
@@ -87,6 +88,28 @@ struct SiftApp: App {
         .defaultSize(width: 1100, height: 720)
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Feed…") {
+                    WindowActionTarget.shared.showMainWindow()
+                    NotificationCenter.default.post(name: .siftNewFeed, object: nil)
+                }
+                .keyboardShortcut("n", modifiers: .command)
+
+                Button("Refresh All Feeds") {
+                    NotificationCenter.default.post(name: .siftRefreshFeeds, object: nil)
+                }
+                .keyboardShortcut("r", modifiers: .command)
+
+                Divider()
+
+                Button("Daily Briefing") {
+                    WindowActionTarget.shared.showMainWindow()
+                    NotificationCenter.default.post(name: .siftOpenBriefing, object: nil)
+                }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+            }
+        }
 
         Settings {
             SettingsView()
@@ -111,7 +134,7 @@ struct SiftApp: App {
             await BackgroundFeedScheduler.shared.performBackgroundRefresh()
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background {
+            if newPhase == .inactive || newPhase == .background {
                 BackgroundFeedScheduler.shared.scheduleAppRefresh()
             }
         }

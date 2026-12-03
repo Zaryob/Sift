@@ -2243,30 +2243,6 @@ final class DictationObserver: ObservableObject {
             name: UITextField.textDidChangeNotification,
             object: nil
         )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleDictationBegin),
-            name: Notification.Name("UIDictationControllerDidBeginNotification"),
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleDictationBegin),
-            name: Notification.Name("UIDictationControllerRecordingDidBeginNotification"),
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleDictationEnd),
-            name: Notification.Name("UIDictationControllerDidEndNotification"),
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleDictationEnd),
-            name: Notification.Name("UIDictationControllerRecordingDidEndNotification"),
-            object: nil
-        )
     }
 
     func startPolling() {

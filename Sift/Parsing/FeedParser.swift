@@ -102,7 +102,25 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
             throw FeedParserError.emptyData
         }
 
-        let parser = XMLParser(data: data)
+        var xmlData = data
+        // Pre-sanitize raw XML data to replace undeclared HTML entities like &nbsp;, &rsquo; that break XMLParser
+        if let string = String(data: data, encoding: .utf8) {
+            if string.contains("&") {
+                let sanitized = HTMLSanitizer.sanitizeXMLEntities(string)
+                if let sanitizedData = sanitized.data(using: .utf8) {
+                    xmlData = sanitizedData
+                }
+            }
+        } else if let string = String(data: data, encoding: .isoLatin1) {
+            if string.contains("&") {
+                let sanitized = HTMLSanitizer.sanitizeXMLEntities(string)
+                if let sanitizedData = sanitized.data(using: .isoLatin1) {
+                    xmlData = sanitizedData
+                }
+            }
+        }
+
+        let parser = XMLParser(data: xmlData)
         parser.delegate = self
         parser.shouldProcessNamespaces = true
         parser.shouldReportNamespacePrefixes = false
@@ -119,7 +137,7 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
             throw FeedParserError.unsupportedFormat
         }
 
-        let cleanTitle = feedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTitle = HTMLSanitizer.decodeEntities(feedTitle).trimmingCharacters(in: .whitespacesAndNewlines)
         let finalTitle = cleanTitle.isEmpty ? "Untitled Feed" : cleanTitle
 
         return ParsedFeed(
@@ -140,21 +158,22 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
         qualifiedName qName: String?,
         attributes attributeDict: [String: String] = [:]
     ) {
-        let name = elementName.lowercased()
-        currentElement = name
+        let local = elementName.lowercased()
+        let q = (qName?.lowercased() ?? local)
+        currentElement = local
         currentAttributes = attributeDict
         accumulatedText = ""
 
         if feedType == .unknown {
-            if name == "rss" || name == "rdf:rdf" || name == "channel" {
+            if local == "rss" || local == "channel" || q == "rdf:rdf" || local == "rdf" {
                 feedType = .rss
-            } else if name == "feed" {
+            } else if local == "feed" {
                 feedType = .atom
             }
         }
 
         if feedType == .rss {
-            if name == "item" {
+            if local == "item" {
                 inItem = true
                 currentItemGuid = nil
                 currentItemTitle = ""
@@ -164,16 +183,16 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
                 currentItemContent = nil
                 currentItemImageURL = nil
                 currentItemPubDateString = nil
-            } else if inItem, name == "enclosure" {
+            } else if inItem, local == "enclosure" {
                 let type = attributeDict["type"] ?? ""
                 if currentItemImageURL == nil, type.hasPrefix("image"), let url = attributeDict["url"], !url.isEmpty {
                     currentItemImageURL = url
                 }
-            } else if inItem, name == "media:thumbnail" {
+            } else if inItem, local == "thumbnail" || q == "media:thumbnail" {
                 if currentItemImageURL == nil, let url = attributeDict["url"], !url.isEmpty {
                     currentItemImageURL = url
                 }
-            } else if inItem, name == "media:content" {
+            } else if inItem, (local == "content" && q.hasPrefix("media:")) || q == "media:content" {
                 let medium = attributeDict["medium"] ?? ""
                 let type = attributeDict["type"] ?? ""
                 if currentItemImageURL == nil, medium == "image" || type.hasPrefix("image"), let url = attributeDict["url"], !url.isEmpty {
@@ -181,7 +200,7 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
                 }
             }
         } else if feedType == .atom {
-            if name == "entry" {
+            if local == "entry" {
                 inEntry = true
                 currentEntryID = nil
                 currentEntryTitle = ""
@@ -192,9 +211,9 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
                 currentEntryImageURL = nil
                 currentEntryUpdatedString = nil
                 currentEntryPublishedString = nil
-            } else if name == "author" {
+            } else if local == "author" {
                 inAuthorElement = true
-            } else if name == "link" {
+            } else if local == "link" {
                 let rel = attributeDict["rel"] ?? "alternate"
                 let href = attributeDict["href"]
                 if rel == "alternate" || rel == "" {
@@ -209,12 +228,12 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
                         currentEntryImageURL = href
                     }
                 }
-            } else if name == "icon" || name == "logo" {
+            } else if local == "icon" || local == "logo" {
                 // atom icon/logo
-            } else if inEntry, (name == "media:thumbnail" || name == "media:content") {
+            } else if inEntry, local == "thumbnail" || q == "media:thumbnail" || ((local == "content" && q.hasPrefix("media:")) || q == "media:content") {
                 let medium = attributeDict["medium"] ?? ""
                 let type = attributeDict["type"] ?? ""
-                if currentEntryImageURL == nil, medium == "image" || type.hasPrefix("image") || name == "media:thumbnail",
+                if currentEntryImageURL == nil, medium == "image" || type.hasPrefix("image") || local == "thumbnail" || q == "media:thumbnail",
                    let url = attributeDict["url"], !url.isEmpty {
                     currentEntryImageURL = url
                 }
@@ -232,89 +251,80 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
         namespaceURI: String?,
         qualifiedName qName: String?
     ) {
-        let name = elementName.lowercased()
+        let local = elementName.lowercased()
+        let q = (qName?.lowercased() ?? local)
         let text = accumulatedText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if feedType == .rss {
             if inItem {
-                switch name {
-                case "item":
+                if local == "item" {
                     inItem = false
                     commitRSSItem()
-                case "title":
+                } else if local == "title" {
                     if currentItemTitle.isEmpty { currentItemTitle = text }
-                case "link":
+                } else if local == "link" {
                     if currentItemLink == nil, !text.isEmpty { currentItemLink = text }
-                case "guid":
+                } else if local == "guid" {
                     if currentItemGuid == nil, !text.isEmpty { currentItemGuid = text }
-                case "pubdate", "dc:date":
+                } else if local == "pubdate" || local == "date" || q == "dc:date" {
                     if currentItemPubDateString == nil, !text.isEmpty { currentItemPubDateString = text }
-                case "description":
+                } else if local == "description" {
                     if currentItemSummary == nil, !text.isEmpty { currentItemSummary = text }
-                case "content:encoded":
+                } else if local == "encoded" || q == "content:encoded" {
                     if currentItemContent == nil, !text.isEmpty { currentItemContent = text }
-                case "author", "dc:creator":
+                } else if local == "author" || local == "creator" || q == "dc:creator" {
                     if currentItemAuthor == nil, !text.isEmpty { currentItemAuthor = text }
-                default:
-                    break
                 }
             } else {
-                switch name {
-                case "title":
+                if local == "title" {
                     if feedTitle.isEmpty { feedTitle = text }
-                case "link":
+                } else if local == "link" {
                     if feedLink == nil, !text.isEmpty { feedLink = text }
-                case "description":
+                } else if local == "description" {
                     if feedDescription == nil, !text.isEmpty { feedDescription = text }
-                default:
-                    break
                 }
             }
         } else if feedType == .atom {
             if inEntry {
-                switch name {
-                case "entry":
+                if local == "entry" {
                     inEntry = false
                     commitAtomEntry()
-                case "title":
+                } else if local == "title" {
                     if currentEntryTitle.isEmpty { currentEntryTitle = text }
-                case "id":
+                } else if local == "id" {
                     if currentEntryID == nil, !text.isEmpty { currentEntryID = text }
-                case "updated":
+                } else if local == "updated" {
                     if currentEntryUpdatedString == nil, !text.isEmpty { currentEntryUpdatedString = text }
-                case "published":
+                } else if local == "published" {
                     if currentEntryPublishedString == nil, !text.isEmpty { currentEntryPublishedString = text }
-                case "summary":
+                } else if local == "summary" {
                     if currentEntrySummary == nil, !text.isEmpty { currentEntrySummary = text }
-                case "content":
+                } else if local == "content" {
                     if currentEntryContent == nil, !text.isEmpty { currentEntryContent = text }
-                case "name":
-                    if inAuthorElement, currentEntryAuthor == nil, !text.isEmpty { currentEntryAuthor = text }
-                case "author":
+                } else if local == "name", inAuthorElement {
+                    if currentEntryAuthor == nil, !text.isEmpty { currentEntryAuthor = text }
+                } else if local == "author" {
                     inAuthorElement = false
-                default:
-                    break
                 }
             } else {
-                switch name {
-                case "title":
+                if local == "title" {
                     if feedTitle.isEmpty { feedTitle = text }
-                case "subtitle":
+                } else if local == "subtitle" {
                     if feedDescription == nil, !text.isEmpty { feedDescription = text }
-                case "icon", "logo":
+                } else if local == "icon" || local == "logo" {
                     if feedIconURL == nil, !text.isEmpty { feedIconURL = text }
-                case "author":
+                } else if local == "author" {
                     inAuthorElement = false
-                default:
-                    break
                 }
             }
         }
     }
 
     private func commitRSSItem() {
-        let title = currentItemTitle.isEmpty ? "Untitled Article" : currentItemTitle
+        let rawTitle = currentItemTitle.isEmpty ? "Untitled Article" : currentItemTitle
+        let title = HTMLSanitizer.decodeEntities(rawTitle).trimmingCharacters(in: .whitespacesAndNewlines)
         let pubDate = parseDate(currentItemPubDateString) ?? Date()
+        let summary = currentItemSummary.map { HTMLSanitizer.decodeEntities($0) }
         let imageURL = currentItemImageURL ?? Self.extractFirstImageURL(from: currentItemContent ?? currentItemSummary)
 
         let parsedItem = ParsedItem(
@@ -322,7 +332,7 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
             title: title,
             link: currentItemLink,
             author: currentItemAuthor,
-            summary: currentItemSummary,
+            summary: summary,
             content: currentItemContent,
             imageURL: imageURL,
             publicationDate: pubDate
@@ -331,9 +341,11 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
     }
 
     private func commitAtomEntry() {
-        let title = currentEntryTitle.isEmpty ? "Untitled Article" : currentEntryTitle
+        let rawTitle = currentEntryTitle.isEmpty ? "Untitled Article" : currentEntryTitle
+        let title = HTMLSanitizer.decodeEntities(rawTitle).trimmingCharacters(in: .whitespacesAndNewlines)
         let dateString = currentEntryPublishedString ?? currentEntryUpdatedString
         let pubDate = parseDate(dateString) ?? Date()
+        let summary = currentEntrySummary.map { HTMLSanitizer.decodeEntities($0) }
         let imageURL = currentEntryImageURL ?? Self.extractFirstImageURL(from: currentEntryContent ?? currentEntrySummary)
 
         let parsedItem = ParsedItem(
@@ -341,7 +353,7 @@ nonisolated public final class FeedParser: NSObject, XMLParserDelegate {
             title: title,
             link: currentEntryLink,
             author: currentEntryAuthor,
-            summary: currentEntrySummary,
+            summary: summary,
             content: currentEntryContent,
             imageURL: imageURL,
             publicationDate: pubDate

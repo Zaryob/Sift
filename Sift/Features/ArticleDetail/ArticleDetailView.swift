@@ -34,6 +34,9 @@ struct ArticleDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
+    #if os(macOS)
+    @Environment(\.openSettings) private var openSettings
+    #endif
     @ObservedObject private var speaker = ArticleSpeaker.shared
 
     @AppStorage(ReadingPreferenceKey.fontSize) private var readerFontSize: Double = 16.0
@@ -394,7 +397,11 @@ struct ArticleDetailView: View {
                 Divider()
 
                 Button {
+                    #if os(macOS)
+                    openSettings()
+                    #else
                     viewModel.isShowingSettings = true
+                    #endif
                 } label: {
                     Label("Settings…", systemImage: "gearshape")
                 }
@@ -512,18 +519,25 @@ struct AISummaryCard: View {
     @State private var isCached: Bool = false
     @State private var isLoading: Bool = false
 
+    private var isUsingAppleIntelligence: Bool {
+        if let modelKind {
+            return modelKind == .onDevice
+        }
+        return intelligence.activeModelKind == .onDevice
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Image(systemName: "apple.intelligence")
+                Image(systemName: isUsingAppleIntelligence ? "apple.intelligence" : "text.alignleft")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color.siftAccent)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Apple Intelligence")
+                    Text(isUsingAppleIntelligence ? "Apple Intelligence" : "Offline Summary")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(textColor)
-                    Text("Summary")
+                    Text(isUsingAppleIntelligence ? "Summary" : "Extractive")
                         .font(.caption)
                         .foregroundStyle(secondaryColor)
                 }

@@ -1,6 +1,33 @@
 import XCTest
 @testable import Sift
 
+final class MockHTTPClient: FeedHTTPClientProtocol {
+    var result: FeedFetchResult?
+    var error: Error?
+
+    init(result: FeedFetchResult) {
+        self.result = result
+    }
+
+    init(error: Error) {
+        self.error = error
+    }
+
+    func fetchFeed(
+        from url: URL,
+        etag: String?,
+        lastModified: String?
+    ) async throws -> FeedFetchResult {
+        if let error = error {
+            throw error
+        }
+        if let result = result {
+            return result
+        }
+        throw URLError(.badURL)
+    }
+}
+
 final class FeedDiscoveryServiceTests: XCTestCase {
 
     func testDiscoverFeedFromHTML() async throws {

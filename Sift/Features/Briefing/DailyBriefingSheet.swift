@@ -82,7 +82,7 @@ public struct DailyBriefingSheet: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 40)
                         } else if !briefingText.isEmpty {
-                            Text(briefingText)
+                            briefingContentView
                                 .font(.system(size: 16, design: .serif))
                                 .lineSpacing(6)
                                 .textSelection(.enabled)
@@ -162,6 +162,18 @@ public struct DailyBriefingSheet: View {
                 }
             }
         }
+    }
+
+    private var briefingContentView: Text {
+        if let attributed = try? AttributedString(
+            markdown: briefingText,
+            options: AttributedString.MarkdownParsingOptions(
+                interpretedSyntax: .inlineOnlyPreservingWhitespace
+            )
+        ) {
+            return Text(attributed)
+        }
+        return Text(briefingText)
     }
 
     private func loadBriefing(forceRefresh: Bool = false) async {

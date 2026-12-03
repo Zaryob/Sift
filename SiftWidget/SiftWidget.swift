@@ -1,8 +1,5 @@
 import WidgetKit
 import SwiftUI
-#if os(macOS)
-import Darwin
-#endif
 
 // MARK: - Relative Date Extension
 
@@ -51,50 +48,26 @@ public struct WidgetArticleEntry: TimelineEntry {
             articles: [
                 ArticleSnapshot(
                     id: UUID(),
-                    title: "Swift 6.0 Released with Full Concurrency Safety",
-                    feedTitle: "Swift Blog",
+                    title: "Your curated headlines appear here",
+                    feedTitle: "Sift Feed",
+                    date: Date().addingTimeInterval(-1800),
+                    summary: "Subscribe to your favorite RSS and Atom feeds in Sift to see fresh stories at a glance.",
+                    isRead: false
+                ),
+                ArticleSnapshot(
+                    id: UUID(),
+                    title: "On-device daily briefings ready when you are",
+                    feedTitle: "Daily Briefing",
                     date: Date().addingTimeInterval(-3600),
-                    summary: "Swift 6 marks a major milestone with compile-time data race safety enabled by default across platforms.",
+                    summary: "Catch up on key developments without scrolling through hundreds of unread items.",
                     isRead: false
                 ),
                 ArticleSnapshot(
                     id: UUID(),
-                    title: "Designing Modern Multiplatform Applications with SwiftUI",
-                    feedTitle: "Apple Developer",
+                    title: "Tap any story to jump straight into Reader mode",
+                    feedTitle: "Reading List",
                     date: Date().addingTimeInterval(-7200),
-                    summary: "Learn best practices for SwiftUI and WidgetKit across iOS, iPadOS, and macOS.",
-                    isRead: false
-                ),
-                ArticleSnapshot(
-                    id: UUID(),
-                    title: "Appeals Court Reverses Decision on Landmark Tech Regulations",
-                    feedTitle: "Business Insider",
-                    date: Date().addingTimeInterval(-62400),
-                    summary: "The federal appeals court issued a unanimous ruling reshaping compliance expectations for digital services.",
-                    isRead: true
-                ),
-                ArticleSnapshot(
-                    id: UUID(),
-                    title: "New Advances in Room-Temperature Quantum Processing",
-                    feedTitle: "MIT Tech Review",
-                    date: Date().addingTimeInterval(-86400),
-                    summary: "Researchers achieve new coherence stability metrics in room-temperature qubit systems.",
-                    isRead: true
-                ),
-                ArticleSnapshot(
-                    id: UUID(),
-                    title: "Understanding Modern Distributed Storage Systems",
-                    feedTitle: "Ars Technica",
-                    date: Date().addingTimeInterval(-100000),
-                    summary: "A deep dive into distributed consensus, raft algorithms, and modern storage replication.",
-                    isRead: true
-                ),
-                ArticleSnapshot(
-                    id: UUID(),
-                    title: "Exploration of Deep Space Planetary Atmospheres",
-                    feedTitle: "Science Daily",
-                    date: Date().addingTimeInterval(-140000),
-                    summary: "New spectrometer data reveals atmospheric composition of distant exoplanets.",
+                    summary: "Clean typography, saved highlights, and full-text extraction — all stored locally on your device.",
                     isRead: true
                 )
             ]
@@ -115,14 +88,15 @@ public struct ArticleWidgetProvider: TimelineProvider {
 
     public func getSnapshot(in context: Context, completion: @escaping (WidgetArticleEntry) -> Void) {
         let snapshots = loadSnapshots()
-        let entry = WidgetArticleEntry(date: Date(), articles: snapshots.isEmpty ? WidgetArticleEntry.sample.articles : snapshots)
+        let articles = snapshots.isEmpty && context.isPreview ? WidgetArticleEntry.sample.articles : snapshots
+        let entry = WidgetArticleEntry(date: Date(), articles: articles)
         completion(entry)
     }
 
     public func getTimeline(in context: Context, completion: @escaping (Timeline<WidgetArticleEntry>) -> Void) {
         let snapshots = loadSnapshots()
-        let entry = WidgetArticleEntry(date: Date(), articles: snapshots.isEmpty ? WidgetArticleEntry.sample.articles : snapshots)
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 5, to: Date()) ?? Date().addingTimeInterval(300)
+        let entry = WidgetArticleEntry(date: Date(), articles: snapshots)
+        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 15, to: Date()) ?? Date().addingTimeInterval(900)
         let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
         completion(timeline)
     }
@@ -130,31 +104,15 @@ public struct ArticleWidgetProvider: TimelineProvider {
     private func loadSnapshots() -> [ArticleSnapshot] {
         var candidateURLs: [URL] = []
 
-        #if os(macOS)
-        // Resolve real user home directory outside sandbox container redirect
-        let realHome: URL
-        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
-            let path = FileManager.default.string(withFileSystemRepresentation: dir, length: Int(strlen(dir)))
-            realHome = URL(fileURLWithPath: path)
-        } else {
-            realHome = URL(fileURLWithPath: "/Users/\(NSUserName())")
-        }
-
-        let realAppSupportPlist = realHome
-            .appendingPathComponent("Library/Application Support/Sift/widget_articles.plist")
-        candidateURLs.append(realAppSupportPlist)
-        #endif
-
-        // Container fallback
-        let containerAppSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        if let containerPlist = containerAppSupport?.appendingPathComponent("Sift/widget_articles.plist") {
-            candidateURLs.append(containerPlist)
-        }
-
-        // App Group fallback
+        // Primary cross-process path: App Group container
         let appGroupID = "group.io.github.zaryob.sift"
         if let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) {
             candidateURLs.append(groupURL.appendingPathComponent("widget_articles.plist"))
+        }
+
+        // Sandboxed container fallback
+        if let containerAppSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            candidateURLs.append(containerAppSupport.appendingPathComponent("Sift/widget_articles.plist"))
         }
 
         let plistDecoder = PropertyListDecoder()

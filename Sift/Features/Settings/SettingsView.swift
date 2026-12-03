@@ -172,6 +172,7 @@ struct SettingsView: View {
                     savedResultCount: intelligenceResults.count + savedBriefings.count,
                     onClear: { isConfirmingIntelligenceReset = true }
                 )
+                supportSection
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }
@@ -204,10 +205,18 @@ struct SettingsView: View {
             )
             librarySection
             opmlSection
+            supportSection
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         #endif
+    }
+
+    private var supportSection: some View {
+        Section {
+            Link("Privacy Policy", destination: URL(string: "https://github.com/Zaryob/Sift/blob/main/docs/PRIVACY.md")!)
+            Link("Support", destination: URL(string: "https://github.com/Zaryob/Sift/blob/main/docs/SUPPORT.md")!)
+        }
     }
 
     // MARK: - On-device Story Analysis
@@ -653,7 +662,7 @@ struct SettingsView: View {
 
                     try modelContext.save()
                     opmlStatusMessage = "Imported \(importedCount) new subscriptions."
-                    await FeedRefreshService().refreshAllFeeds()
+                    await FeedRefreshService.shared.refreshAllFeeds()
                 } catch {
                     opmlStatusMessage = "Import failed: \(error.localizedDescription)"
                 }

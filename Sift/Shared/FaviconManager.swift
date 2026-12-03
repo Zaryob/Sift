@@ -130,12 +130,15 @@ public final class FaviconManager: ObservableObject {
     }
 
     /// Fetches raw image data for local use (e.g. UNNotificationAttachment).
-    public func faviconData(for url: URL) async -> Data? {
+    /// Set `allowNetworkFetch` to false during background tasks to avoid blocking on uncached icons.
+    public func faviconData(for url: URL, allowNetworkFetch: Bool = true) async -> Data? {
         let key = cacheKey(for: url)
         if let fileURL = diskFileURL(key: key),
            let data = await Self.readData(from: fileURL) {
             return data
         }
+
+        guard allowNetworkFetch else { return nil }
 
         // Fetch image first to populate cache
         _ = await fetchFavicon(for: url)

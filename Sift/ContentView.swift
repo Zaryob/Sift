@@ -5,6 +5,7 @@ import WidgetKit
 struct ContentView: View {
     @State private var viewModel = AppViewModel()
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Query(filter: #Predicate<FeedItem> { !$0.isRead }) private var unreadItems: [FeedItem]
     @Query private var feeds: [Feed]
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
@@ -92,6 +93,15 @@ struct ContentView: View {
                 handleIncomingURL(url)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .siftNewFeed)) { _ in
+            viewModel.isAddingFeed = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .siftRefreshFeeds)) { _ in
+            viewModel.refreshAllFeeds(context: modelContext)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .siftOpenBriefing)) { _ in
+            viewModel.isShowingDailyBriefing = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: NotificationManager.openArticleNotification)) { notification in
             DispatchQueue.main.async {
                 Platform.showMainWindow()
@@ -122,16 +132,7 @@ struct ContentView: View {
                 await WidgetSnapshotManager.shared.updateSnapshot(context: modelContext)
                 WidgetCenter.shared.reloadAllTimelines()
 
-                // Check if last refreshed recently (within 5 minutes) before triggering auto-refresh on appear
-                let shouldRefresh: Bool
-                if let last = viewModel.lastRefreshedAt {
-                    shouldRefresh = Date().timeIntervalSince(last) > 300
-                } else {
-                    shouldRefresh = true
-                }
-                if shouldRefresh {
-                    viewModel.refreshAllFeeds(context: modelContext)
-                }
+                refreshIfStale()
 
                 #if os(macOS)
                 if let pending = AppDelegate.pendingURL {
@@ -141,10 +142,25 @@ struct ContentView: View {
                 #endif
             }
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                refreshIfStale()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: PersistenceController.storeFailedNotification)) { _ in
             viewModel.errorMessage = String(localized: "Sift could not open its database and is running in temporary mode. Your subscriptions are safe — please restart the app.")
             viewModel.isShowingErrorAlert = true
         }
+    }
+
+    private func refreshIfStale() {
+        let persistedLast = UserDefaults.standard.object(forKey: FeedRefreshService.lastRefreshDateKey) as? Date
+        let effectiveLast = [viewModel.lastRefreshedAt, persistedLast].compactMap { $0 }.max()
+        viewModel.lastRefreshedAt = effectiveLast
+        if let effectiveLast, Date().timeIntervalSince(effectiveLast) <= 300 {
+            return
+        }
+        viewModel.refreshAllFeeds(context: modelContext)
     }
 
     private func handleIncomingURL(_ url: URL) {

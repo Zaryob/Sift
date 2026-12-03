@@ -45,6 +45,36 @@ nonisolated public enum HTMLSanitizer {
         "middot": "·", "copy": "©", "reg": "®", "trade": "™", "deg": "°", "shy": ""
     ]
 
+    private static let xmlPredefinedEntities: Set<String> = ["amp", "lt", "gt", "quot", "apos"]
+
+    /// Replaces non-standard XML entities (e.g. &nbsp;, &rsquo;, &mdash;) that crash XMLParser
+    /// while preserving standard XML entities (&amp;, &lt;, &gt;, &quot;, &apos;).
+    public static func sanitizeXMLEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        guard let regex = try? NSRegularExpression(pattern: "&([a-zA-Z]+);") else {
+            return text
+        }
+        let ns = text as NSString
+        var result = ""
+        var lastEnd = 0
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            result += ns.substring(with: NSRange(location: lastEnd, length: match.range.location - lastEnd))
+            let entityName = ns.substring(with: match.range(at: 1)).lowercased()
+            if xmlPredefinedEntities.contains(entityName) {
+                result += ns.substring(with: match.range)
+            } else if entityName == "nbsp" {
+                result += "&#160;"
+            } else if let decoded = namedEntities[entityName] {
+                result += decoded
+            } else {
+                result += ns.substring(with: match.range)
+            }
+            lastEnd = match.range.location + match.range.length
+        }
+        result += ns.substring(from: lastEnd)
+        return result
+    }
+
     public static func decodeEntities(_ text: String) -> String {
         guard text.contains("&") else { return text }
         guard let regex = try? NSRegularExpression(pattern: "&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);") else {

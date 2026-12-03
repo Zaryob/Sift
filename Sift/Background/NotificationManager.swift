@@ -3,7 +3,19 @@ import ImageIO
 import UniformTypeIdentifiers
 @preconcurrency import UserNotifications
 
-nonisolated public final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+public protocol NotificationSending: Sendable {
+    nonisolated func sendArticleNotification(
+        articleTitle: String,
+        feedTitle: String,
+        articleID: UUID,
+        feedID: UUID,
+        faviconURL: URL?,
+        allowNetworkAttachmentFetch: Bool
+    ) async
+    nonisolated func updateBadgeCount(_ count: Int)
+}
+
+nonisolated public final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, NotificationSending, @unchecked Sendable {
     public static let shared = NotificationManager()
     
     public static let openArticleNotification = Notification.Name("SiftOpenArticleNotification")
@@ -91,16 +103,17 @@ nonisolated public final class NotificationManager: NSObject, UNUserNotification
         completionHandler()
     }
 
-    /// Sends an individual notification for a single newly arrived article
+    /// Sends an individual notification for a single newly arrived article.
+    /// Awaits request registration so background refresh tasks never exit before delivery.
     nonisolated public func sendArticleNotification(
         articleTitle: String,
         feedTitle: String,
         articleID: UUID,
         feedID: UUID,
-        faviconURL: URL? = nil
-    ) {
+        faviconURL: URL? = nil,
+        allowNetworkAttachmentFetch: Bool = true
+    ) async {
         guard areArticleAlertsEnabled else { return }
-        // Quality gate: Only send notifications for articles that meet SIFT Feed quality standards
         guard SmartFeedFilter.qualifiesForSmartFeedNotification(title: articleTitle) else {
             return
         }
@@ -114,12 +127,13 @@ nonisolated public final class NotificationManager: NSObject, UNUserNotification
             "feedID": feedID.uuidString
         ]
 
-        Task {
-            if let attachment = await createNotificationAttachment(from: faviconURL) {
-                content.attachments = [attachment]
-            }
-            self.scheduleRequest(content: content)
+        if let attachment = await createNotificationAttachment(
+            from: faviconURL,
+            allowNetworkFetch: allowNetworkAttachmentFetch
+        ) {
+            content.attachments = [attachment]
         }
+        await scheduleRequest(content: content)
     }
 
     /// Legacy collective notification helper
@@ -157,19 +171,22 @@ nonisolated public final class NotificationManager: NSObject, UNUserNotification
         content.userInfo = userInfo
 
         Task {
-            if let attachment = await createNotificationAttachment(from: faviconURL) {
+            if let attachment = await createNotificationAttachment(from: faviconURL, allowNetworkFetch: true) {
                 content.attachments = [attachment]
             }
-            self.scheduleRequest(content: content)
+            await self.scheduleRequest(content: content)
         }
     }
 
     /// Creates a notification attachment from a decoded feed favicon. ImageIO is
     /// used directly because AppKit can raise an Objective-C exception when a
     /// named or vector-backed NSImage has no bitmap image representation.
-    private func createNotificationAttachment(from faviconURL: URL?) async -> UNNotificationAttachment? {
+    private func createNotificationAttachment(
+        from faviconURL: URL?,
+        allowNetworkFetch: Bool = true
+    ) async -> UNNotificationAttachment? {
         guard let faviconURL,
-           let data = await FaviconManager.shared.faviconData(for: faviconURL),
+           let data = await FaviconManager.shared.faviconData(for: faviconURL, allowNetworkFetch: allowNetworkFetch),
            !data.isEmpty,
            let pngData = Self.validatedPNGData(from: data) else { return nil }
 
@@ -208,19 +225,18 @@ nonisolated public final class NotificationManager: NSObject, UNUserNotification
         return output as Data
     }
 
-    private func scheduleRequest(content: UNMutableNotificationContent) {
+    private func scheduleRequest(content: UNMutableNotificationContent) async {
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
             trigger: nil
         )
 
-        UNUserNotificationCenter.current().add(request) { error in
-            if let error = error {
-                print("Failed to schedule notification: \(error)")
-            } else {
-                print("Successfully posted notification with content: \(content.title)")
-            }
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            print("Successfully posted notification with content: \(content.title)")
+        } catch {
+            print("Failed to schedule notification: \(error)")
         }
     }
 }

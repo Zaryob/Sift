@@ -5,7 +5,7 @@ import AppKit
 
 struct MenuBarExtraView: View {
     @Query(filter: #Predicate<FeedItem> { !$0.isRead }, sort: \FeedItem.publicationDate, order: .reverse) private var unreadArticles: [FeedItem]
-    private let refreshService = FeedRefreshService()
+    private let refreshService = FeedRefreshService.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

@@ -11,6 +11,24 @@ public protocol FeedHTTPClientProtocol: Sendable {
         etag: String?,
         lastModified: String?
     ) async throws -> FeedFetchResult
+
+    func fetchFeed(
+        from url: URL,
+        etag: String?,
+        lastModified: String?,
+        timeoutInterval: TimeInterval?
+    ) async throws -> FeedFetchResult
+}
+
+public extension FeedHTTPClientProtocol {
+    func fetchFeed(
+        from url: URL,
+        etag: String?,
+        lastModified: String?,
+        timeoutInterval: TimeInterval?
+    ) async throws -> FeedFetchResult {
+        try await fetchFeed(from: url, etag: etag, lastModified: lastModified)
+    }
 }
 
 nonisolated public final class FeedHTTPClient: FeedHTTPClientProtocol, @unchecked Sendable {
@@ -36,8 +54,20 @@ nonisolated public final class FeedHTTPClient: FeedHTTPClientProtocol, @unchecke
         etag: String?,
         lastModified: String?
     ) async throws -> FeedFetchResult {
+        try await fetchFeed(from: url, etag: etag, lastModified: lastModified, timeoutInterval: nil)
+    }
+
+    public func fetchFeed(
+        from url: URL,
+        etag: String?,
+        lastModified: String?,
+        timeoutInterval: TimeInterval?
+    ) async throws -> FeedFetchResult {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
+        if let timeoutInterval {
+            request.timeoutInterval = timeoutInterval
+        }
 
         if let etag = etag, !etag.isEmpty {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")

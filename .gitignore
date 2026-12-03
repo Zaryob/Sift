@@ -41,8 +41,5 @@ playground.xcworkspace/
 # SwiftPM
 *.xcodeproj/project.xcworkspace/xcshareddata/IDETemplateMacros.plist
 
-# App entitlements
-*.entitlements
-
 # Other
 .omc/

@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Sift RSS Detector",
+  "description": "Detects RSS and Atom feeds on websites and lets you subscribe in Sift with one tap.",
+  "version": "1.0",
+  "icons": {
+    "64": "icon-64.png",
+    "128": "icon-128.png",
+    "256": "icon-256.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Add to Sift",
+    "default_icon": {
+      "32": "toolbar-icon.png",
+      "64": "icon-64.png"
+    }
+  },
+  "permissions": ["activeTab"]
+}

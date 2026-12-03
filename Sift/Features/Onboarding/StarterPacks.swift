@@ -22,46 +22,48 @@ public struct StarterPack: Identifiable, Hashable, Sendable {
     public let iconName: String
     public let feeds: [StarterFeedItem]
 
+    /// Public, non-paywalled feeds from official open-source projects,
+    /// standards bodies, public agencies, and Creative Commons publishers.
     public static let allPacks: [StarterPack] = [
         StarterPack(
-            title: "Tech & Engineering",
-            subtitle: "Hacker News, Ars Technica, Daring Fireball, The Verge",
+            title: "Open Source & Engineering",
+            subtitle: "GitHub Blog, Rust Blog, Mozilla Hacks, Hacker News",
             iconName: "cpu",
             feeds: [
-                StarterFeedItem(title: "Hacker News", url: "https://news.ycombinator.com/rss", category: "Technology"),
-                StarterFeedItem(title: "Daring Fireball", url: "https://daringfireball.net/feeds/main", category: "Technology"),
-                StarterFeedItem(title: "Ars Technica", url: "https://feeds.arstechnica.com/arstechnica/index", category: "Technology"),
-                StarterFeedItem(title: "The Verge", url: "https://www.theverge.com/rss/index.xml", category: "Technology")
+                StarterFeedItem(title: "GitHub Blog", url: "https://github.blog/feed/", category: "Engineering"),
+                StarterFeedItem(title: "Rust Blog", url: "https://blog.rust-lang.org/feed.xml", category: "Engineering"),
+                StarterFeedItem(title: "Mozilla Hacks", url: "https://hacks.mozilla.org/feed/", category: "Engineering"),
+                StarterFeedItem(title: "Hacker News", url: "https://news.ycombinator.com/rss", category: "Technology")
             ]
         ),
         StarterPack(
             title: "Apple & Swift",
-            subtitle: "Official Swift blog, Swift by Sundell, 9to5Mac",
+            subtitle: "Swift.org Blog, Apple Developer News, WebKit",
             iconName: "applelogo",
             feeds: [
                 StarterFeedItem(title: "Swift.org Blog", url: "https://www.swift.org/atom.xml", category: "Development"),
-                StarterFeedItem(title: "Swift by Sundell", url: "https://www.swiftbysundell.com/rss", category: "Development"),
-                StarterFeedItem(title: "9to5Mac", url: "https://9to5mac.com/feed/", category: "Apple")
+                StarterFeedItem(title: "Apple Developer News", url: "https://developer.apple.com/news/rss/news.rss", category: "Apple"),
+                StarterFeedItem(title: "WebKit Blog", url: "https://webkit.org/feed/", category: "Development")
             ]
         ),
         StarterPack(
-            title: "Design & UX",
-            subtitle: "Sidebar.io, Smashing Magazine, UX Collective",
-            iconName: "paintbrush",
+            title: "Web & Digital Rights",
+            subtitle: "web.dev, W3C News, EFF Updates",
+            iconName: "globe",
             feeds: [
-                StarterFeedItem(title: "Sidebar.io", url: "https://sidebar.io/feed.xml", category: "Design"),
-                StarterFeedItem(title: "Smashing Magazine", url: "https://www.smashingmagazine.com/feed/", category: "Design"),
-                StarterFeedItem(title: "UX Collective", url: "https://uxdesign.cc/feed", category: "Design")
+                StarterFeedItem(title: "web.dev", url: "https://web.dev/feed.xml", category: "Web"),
+                StarterFeedItem(title: "W3C News", url: "https://www.w3.org/news/feed/", category: "Standards"),
+                StarterFeedItem(title: "EFF Updates", url: "https://www.eff.org/rss/updates.xml", category: "Privacy")
             ]
         ),
         StarterPack(
-            title: "Science & Space",
-            subtitle: "Nature News, NASA, MIT Technology Review",
+            title: "Science & Open Culture",
+            subtitle: "NASA, Wikimedia Diff, Public Domain Review",
             iconName: "atom",
             feeds: [
-                StarterFeedItem(title: "Nature News", url: "https://www.nature.com/nature.rss", category: "Science"),
                 StarterFeedItem(title: "NASA Breaking News", url: "https://www.nasa.gov/news-release/feed/", category: "Science"),
-                StarterFeedItem(title: "MIT Tech Review", url: "https://www.technologyreview.com/feed/", category: "Science")
+                StarterFeedItem(title: "Wikimedia Diff", url: "https://diff.wikimedia.org/feed/", category: "Knowledge"),
+                StarterFeedItem(title: "The Public Domain Review", url: "https://publicdomainreview.org/rss.xml", category: "Culture")
             ]
         )
     ]

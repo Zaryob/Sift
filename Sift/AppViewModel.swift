@@ -144,12 +144,13 @@ public final class AppViewModel {
     public var articleOpenRequestID = UUID()
     
     public var isAddingFeed: Bool = false
+    public var pendingSubscribeURL: String? = nil
     public var isShowingSettings: Bool = false
     public var isShowingDailyBriefing: Bool = false
     public var isShowingCleanupCelebration: Bool = false
     public var cleanupCelebrationCount: Int = 0
 
-    public var lastRefreshedAt: Date? = Date()
+    public var lastRefreshedAt: Date? = nil
     public var lastMarkedReadArticles: [FeedItem] = []
     public var toastMessage: String?
 
@@ -169,13 +170,14 @@ public final class AppViewModel {
     private let storyClusteringSpike = StoryClusteringSpike()
 
     public init(
-        refreshService: FeedRefreshService = FeedRefreshService(),
+        refreshService: FeedRefreshService = .shared,
         httpClient: FeedHTTPClientProtocol = FeedHTTPClient(),
         discoveryService: FeedDiscoveryService = FeedDiscoveryService()
     ) {
         self.refreshService = refreshService
         self.httpClient = httpClient
         self.discoveryService = discoveryService
+        self.lastRefreshedAt = UserDefaults.standard.object(forKey: FeedRefreshService.lastRefreshDateKey) as? Date
     }
 
     public func selectNextArticle(in articles: [FeedItem]) {
@@ -252,11 +254,6 @@ public final class AppViewModel {
         await refreshService.refreshAllFeeds()
         lastRefreshedAt = Date()
         isRefreshing = false
-
-        if let count = PromotionalCleanupStats.popupCountIfDue() {
-            cleanupCelebrationCount = count
-            isShowingCleanupCelebration = true
-        }
     }
 
     /// Runs the M0 clustering spike against recent RSS items without saving derived assignments.
@@ -696,6 +693,9 @@ public final class AppViewModel {
         switch destination {
         case .all:
             selectedSidebarItem = .all
+        case .subscribe(let targetURL):
+            pendingSubscribeURL = targetURL.absoluteString
+            isAddingFeed = true
         case .feed(let id):
             selectedSidebarItem = .feed(id)
         case .article(let id):

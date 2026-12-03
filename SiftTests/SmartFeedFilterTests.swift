@@ -66,7 +66,7 @@ final class SmartFeedFilterTests: XCTestCase {
         var articles: [FeedItem] = []
         for i in 1...976 {
             let feed = feeds[i % feeds.count]
-            let item = FeedItem(title: "Article \(i): Detailed story about topic alpha \(i) vs beta \(i)", feed: feed)
+            let item = FeedItem(title: "StoryHeadline\(i) covering item_\(i)", feed: feed)
             item.link = "https://feed\((i % feeds.count) + 1).com/article/\(i)"
             item.isRead = (i > 300)
             let hoursAgo = Double(i) * 0.1
@@ -81,8 +81,8 @@ final class SmartFeedFilterTests: XCTestCase {
         // Must run rapidly in milliseconds without freezing UI or causing black screen watchdog kills
         XCTAssertLessThan(elapsedMs, 100.0, "Filter took \(elapsedMs)ms, must be < 100ms")
 
-        // Must NOT pass all 975 articles! Budget should curate to ~74 items
-        XCTAssertLessThanOrEqual(curated.count, 75)
+        // Must NOT pass all 976 articles! Budget should curate to ~78 items (cap is 80)
+        XCTAssertLessThanOrEqual(curated.count, 80)
         XCTAssertGreaterThanOrEqual(curated.count, 25)
     }
 
@@ -177,6 +177,77 @@ final class SmartFeedFilterTests: XCTestCase {
 
         XCTAssertFalse(SmartFeedFilter.qualifiesForSmartFeedNotification(stubItem))
         XCTAssertFalse(SmartFeedFilter.qualifiesForSmartFeedNotification(title: stubItem.title))
+    }
+
+    func testStaleUnreadArticleDoesNotQualifyForNotification() {
+        let feed = Feed(title: "Tech News", url: "https://technews.com/rss")
+        let staleItem = FeedItem(
+            title: "Apple Announces Next-Gen M5 Architecture for High-Performance Workloads",
+            publicationDate: Date().addingTimeInterval(-48 * 3600),
+            feed: feed
+        )
+
+        XCTAssertFalse(SmartFeedFilter.qualifiesForSmartFeedNotification(staleItem))
+    }
+
+    func testThinLowSignalPostDoesNotQualifyForNotification() {
+        let feed = Feed(title: "Community", url: "https://community.com/rss")
+        let thinItem = FeedItem(title: "Weekend Open Thread", feed: feed)
+
+        XCTAssertFalse(SmartFeedFilter.qualifiesForSmartFeedNotification(thinItem))
+    }
+
+    func testSelectNotificationArticlesOnlyNotifiesSiftFeedWinnersAndDeduplicatesSyndication() {
+        let feedA = Feed(title: "Source Alpha", url: "https://alpha.com/rss")
+        let feedB = Feed(title: "Source Beta", url: "https://beta.com/rss")
+        let firehoseFeed = Feed(title: "Firehose", url: "https://firehose.com/rss")
+
+        // Same breaking story syndicated by two outlets -> SIFT Feed keeps 1, so only 1 notification
+        let breakingA = FeedItem(
+            title: "European Space Agency Confirms Water Ice Discovery Near Lunar South Pole",
+            link: "https://alpha.com/lunar-water",
+            publicationDate: Date().addingTimeInterval(-600),
+            feed: feedA
+        )
+        let breakingB = FeedItem(
+            title: "European Space Agency Confirms Water Ice Discovery Near Lunar South Pole",
+            link: "https://beta.com/lunar-water",
+            publicationDate: Date().addingTimeInterval(-300),
+            feed: feedB
+        )
+
+        // Fill library with distinct topics from firehoseFeed so it hits SIFT Feed's per-source cap
+        var existingPool: [FeedItem] = [breakingA, breakingB]
+        for i in 1...40 {
+            let filler = FeedItem(
+                title: "Headline\(i) Covering AlphaTopic\(i) BetaSubject\(i) GammaDomain\(i)",
+                link: "https://firehose.com/post/\(i)",
+                summary: String(repeating: "Detailed technical analysis of subject \(i). ", count: 5),
+                publicationDate: Date().addingTimeInterval(-Double(i) * 60),
+                feed: firehoseFeed
+            )
+            existingPool.append(filler)
+        }
+
+        // Low-priority overflow item from the saturated firehose source that will NOT enter SIFT Feed
+        let overflowNewItem = FeedItem(
+            title: "Firehose Minor Infrastructure Update Number 999 For Internal Tooling",
+            link: "https://firehose.com/post/999",
+            publicationDate: Date().addingTimeInterval(-3500),
+            feed: firehoseFeed
+        )
+        existingPool.append(overflowNewItem)
+
+        let siftFeedIDs = Set(SmartFeedFilter.filteredArticles(from: existingPool).map(\.id))
+        XCTAssertFalse(siftFeedIDs.contains(overflowNewItem.id))
+
+        let selected = SmartFeedFilter.selectNotificationArticles(
+            fromNewlyInserted: [breakingA, breakingB, overflowNewItem],
+            allArticles: existingPool
+        )
+
+        XCTAssertEqual(selected.count, 1)
+        XCTAssertTrue(selected.first?.id == breakingA.id || selected.first?.id == breakingB.id)
     }
 
     func testStarredArticleAlwaysQualifiesForNotification() {

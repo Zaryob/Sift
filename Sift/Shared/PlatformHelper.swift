@@ -7,6 +7,9 @@ import UIKit
 
 public enum Platform {
     public static func openURL(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            return
+        }
         #if os(macOS)
         NSWorkspace.shared.open(url)
         #else

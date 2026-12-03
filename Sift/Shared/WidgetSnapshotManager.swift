@@ -1,8 +1,5 @@
 import Foundation
 import SwiftData
-#if os(macOS)
-import Darwin
-#endif
 
 /// Actor-isolated widget snapshot manager.
 /// Using `actor` guarantees that concurrent calls from FeedRefreshService,
@@ -12,31 +9,29 @@ public actor WidgetSnapshotManager {
 
     private var lastSavedData: Data?
 
-    /// Standard generic macOS AppData directory: ~/Library/Application Support/Sift/
+    /// App Group container directory shared cleanly between Sift and SiftWidgetExtension,
+    /// falling back to the app's sandboxed Application Support directory when unavailable.
     public static var siftAppDataDirectory: URL {
-        #if os(macOS)
-        let realHome: URL
-        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
-            let path = FileManager.default.string(withFileSystemRepresentation: dir, length: Int(strlen(dir)))
-            realHome = URL(fileURLWithPath: path)
-        } else {
-            realHome = URL(fileURLWithPath: "/Users/\(NSUserName())")
+        if let groupURL = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: PersistenceController.appGroupID
+        ) {
+            return groupURL
         }
-        let dir = realHome
-            .appendingPathComponent("Library", isDirectory: true)
-            .appendingPathComponent("Application Support", isDirectory: true)
+        let dir = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory)
             .appendingPathComponent("Sift", isDirectory: true)
-        #else
-        let dir = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
-            .appendingPathComponent("Sift", isDirectory: true)
-        #endif
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
-    /// Primary shared file in generic AppData directory: ~/Library/Application Support/Sift/widget_articles.plist
+    /// Primary shared file in the App Group container.
     public static var sharedCacheURL: URL {
         siftAppDataDirectory.appendingPathComponent("widget_articles.plist")
+    }
+
+    public func updateSnapshot(in container: ModelContainer) {
+        let context = ModelContext(container)
+        updateSnapshot(context: context)
     }
 
     public func updateSnapshot(context: ModelContext) {
@@ -95,40 +90,37 @@ public actor WidgetSnapshotManager {
               data != lastSavedData else { return }
         lastSavedData = data
 
-        var targetURLs: [URL] = [Self.sharedCacheURL]
+        var targetURLs: [URL] = []
 
-        // Also write to container App Support as fallback
-        let containerAppSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        if let containerSift = containerAppSupport?.appendingPathComponent("Sift", isDirectory: true) {
-            try? FileManager.default.createDirectory(at: containerSift, withIntermediateDirectories: true)
-            targetURLs.append(containerSift.appendingPathComponent("widget_articles.plist"))
-        }
-
-        // Also write to App Group (primary cross-process path)
+        // Primary cross-process path: App Group container
         let appGroupID = PersistenceController.appGroupID
         if let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) {
             targetURLs.append(groupURL.appendingPathComponent("widget_articles.plist"))
         }
 
+        // Sandboxed container Application Support fallback
+        if let containerAppSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            let containerSift = containerAppSupport.appendingPathComponent("Sift", isDirectory: true)
+            try? FileManager.default.createDirectory(at: containerSift, withIntermediateDirectories: true)
+            targetURLs.append(containerSift.appendingPathComponent("widget_articles.plist"))
+        }
+
         for url in targetURLs {
             try? data.write(to: url, options: .atomic)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o666], ofItemAtPath: url.path)
         }
     }
 
     public static func loadSnapshots() -> [ArticleSnapshot] {
         var candidateURLs: [URL] = []
 
-        // Prefer App Group first — it's the standard cross-process path
+        // Prefer App Group first — standard cross-process path
         let appGroupID = PersistenceController.appGroupID
         if let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) {
             candidateURLs.append(groupURL.appendingPathComponent("widget_articles.plist"))
         }
 
-        candidateURLs.append(sharedCacheURL)
-
-        let containerAppSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        if let containerSift = containerAppSupport?.appendingPathComponent("Sift", isDirectory: true) {
+        if let containerAppSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            let containerSift = containerAppSupport.appendingPathComponent("Sift", isDirectory: true)
             candidateURLs.append(containerSift.appendingPathComponent("widget_articles.plist"))
         }
 

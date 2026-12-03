@@ -113,8 +113,14 @@ struct AddFeedSheet: View {
         .presentationDragIndicator(.visible)
         #endif
         .onAppear {
-            isFieldFocused = true
-            checkForClipboardURL()
+            if let pendingURL = viewModel.pendingSubscribeURL, !pendingURL.isEmpty {
+                inputURL = pendingURL
+                viewModel.pendingSubscribeURL = nil
+                triggerImmediateLookup()
+            } else {
+                isFieldFocused = true
+                checkForClipboardURL()
+            }
         }
     }
 

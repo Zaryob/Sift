@@ -166,4 +166,61 @@ final class FeedParserTests: XCTestCase {
         XCTAssertEqual(feed.items.count, 1)
         XCTAssertTrue(feed.items[0].title.contains("Breaking: Swift 6.2 Released"))
     }
+
+    func testContentEncodedAndDublinCoreParsing() throws {
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"
+             xmlns:content="http://purl.org/rss/1.0/modules/content/"
+             xmlns:dc="http://purl.org/dc/elements/1.1/"
+             xmlns:media="http://search.yahoo.com/mrss/">
+        <channel>
+            <title>Namespace Test Feed</title>
+            <item>
+                <title>Article with Namespaces</title>
+                <link>https://example.com/ns1</link>
+                <guid>ns-1</guid>
+                <dc:creator>Jane Reporter</dc:creator>
+                <dc:date>2026-09-23T15:00:00Z</dc:date>
+                <description>Short summary</description>
+                <content:encoded><![CDATA[<p>Full article body here with detailed paragraphs.</p>]]></content:encoded>
+                <media:thumbnail url="https://example.com/thumb.jpg" />
+            </item>
+        </channel>
+        </rss>
+        """.data(using: .utf8)!
+
+        let parser = FeedParser()
+        let feed = try parser.parse(data: xml)
+
+        XCTAssertEqual(feed.items.count, 1)
+        let item = feed.items[0]
+        XCTAssertEqual(item.author, "Jane Reporter")
+        XCTAssertEqual(item.content, "<p>Full article body here with detailed paragraphs.</p>")
+        XCTAssertEqual(item.imageURL, "https://example.com/thumb.jpg")
+    }
+
+    func testEntityDecodingAndNbspTolerance() throws {
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0">
+        <channel>
+            <title>Apple&nbsp;Insider &amp; Rumors</title>
+            <item>
+                <title>Tim Cook&rsquo;s &quot;One More Thing&quot;&nbsp;Revealed</title>
+                <guid>entity-1</guid>
+                <description>A quick look&nbsp;at the new features &amp; performance.</description>
+            </item>
+        </channel>
+        </rss>
+        """.data(using: .utf8)!
+
+        let parser = FeedParser()
+        let feed = try parser.parse(data: xml)
+
+        XCTAssertEqual(feed.items.count, 1)
+        XCTAssertEqual(feed.title, "Apple Insider & Rumors")
+        XCTAssertEqual(feed.items[0].title, "Tim Cook’s \"One More Thing\" Revealed")
+        XCTAssertTrue(feed.items[0].summary?.contains("performance.") == true)
+    }
 }

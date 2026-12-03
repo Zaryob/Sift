@@ -4,6 +4,7 @@ public enum DeepLinkDestination: Equatable {
     case all
     case feed(id: UUID)
     case article(id: UUID)
+    case subscribe(url: URL)
 }
 
 public struct DeepLinkRouter {
@@ -17,6 +18,14 @@ public struct DeepLinkRouter {
 
         if host == "all" {
             return .all
+        } else if host == "subscribe" || host == "add" {
+            if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let rawTarget = components.queryItems?.first(where: { $0.name == "url" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+               let targetURL = URL(string: rawTarget),
+               let targetScheme = targetURL.scheme?.lowercased(),
+               targetScheme == "http" || targetScheme == "https" {
+                return .subscribe(url: targetURL)
+            }
         } else if host == "feed" || host == "feeds" {
             if let idString = pathComponents.first, let uuid = UUID(uuidString: idString) {
                 return .feed(id: uuid)

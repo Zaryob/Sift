@@ -75,12 +75,7 @@ public enum SmartFeedFilter {
                 continue
             }
 
-            // Exclude high-confidence advertising/promotional noise unless from a trusted VIP feed
-            if !isVIP {
-                guard !isHighConfidenceNoise(article.title, link: article.link) else { continue }
-            }
-
-            // Stale threshold:
+            // Stale threshold (cheap O(1) check before regex/token work):
             // - Read articles older than 48 hours (72h for VIP) do not belong in a fresh SIFT Feed
             // - Unread articles older than 14 days (30 days for VIP) are considered backlog
             if article.isRead {
@@ -89,6 +84,11 @@ public enum SmartFeedFilter {
             } else {
                 let maxUnreadHours: Double = isVIP ? 720 : 336
                 guard ageHours <= maxUnreadHours else { continue }
+            }
+
+            // Exclude high-confidence advertising/promotional noise unless from a trusted VIP feed
+            if !isVIP {
+                guard !isHighConfidenceNoise(article.title, link: article.link) else { continue }
             }
 
             let scoreVal = computeScore(for: article, ageHours: ageHours, isStarred: false, isVIP: isVIP)
@@ -232,9 +232,16 @@ public enum SmartFeedFilter {
 
     /// Evaluates whether an incoming newly discovered article meets the quality bar
     /// required to appear in the SIFT Feed and warrant a system alert / notification.
-    public static func qualifiesForSmartFeedNotification(_ article: FeedItem, vipFeedIDs: Set<UUID>? = nil) -> Bool {
+    public static func qualifiesForSmartFeedNotification(
+        _ article: FeedItem,
+        vipFeedIDs: Set<UUID>? = nil,
+        now: Date = Date()
+    ) -> Bool {
         if article.isStarred {
             return true
+        }
+        guard !article.isRead else {
+            return false
         }
 
         let effectiveVIPs = vipFeedIDs ?? loadStoredVIPFeedIDs()
@@ -242,6 +249,13 @@ public enum SmartFeedFilter {
 
         let cleanTitle = article.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard cleanTitle.count >= 15 else {
+            return false
+        }
+
+        // Only notify for genuinely fresh stories, never archival/back-catalog items
+        let ageHours = max(0, now.timeIntervalSince(article.publicationDate) / 3_600)
+        let maxFreshHours: Double = isVIP ? 12 : 6
+        guard ageHours <= maxFreshHours else {
             return false
         }
 
@@ -256,8 +270,56 @@ public enum SmartFeedFilter {
             return false
         }
 
-        let score = computeScore(for: article, ageHours: 0, isStarred: false, isVIP: isVIP)
-        return score >= 85
+        // Non-VIP stories must carry substantive headline or body signal (rejects vague threads/stubs)
+        if !isVIP {
+            let hasSubstantiveTitle = extractSubstantiveTokens(cleanTitle).count >= 4
+            let hasSubstantiveBody = (article.readingMinutes ?? 0) >= 1 || (article.snippet?.count ?? 0) >= 120
+            guard hasSubstantiveTitle || hasSubstantiveBody else {
+                return false
+            }
+        }
+
+        let score = computeScore(for: article, ageHours: ageHours, isStarred: false, isVIP: isVIP)
+        return score >= 95
+    }
+
+    /// Selects newly arrived articles that actually earn a place in the curated SIFT Feed
+    /// (surviving global ranking budget, cross-source story deduplication, and topic/source caps),
+    /// ordered by SIFT score and capped per refresh cycle.
+    public static func selectNotificationArticles(
+        fromNewlyInserted newlyInserted: [FeedItem],
+        allArticles: [FeedItem],
+        vipFeedIDs: Set<UUID>? = nil,
+        maxNotifications: Int = 3,
+        now: Date = Date()
+    ) -> [FeedItem] {
+        guard !newlyInserted.isEmpty, maxNotifications > 0 else { return [] }
+
+        let effectiveVIPs = vipFeedIDs ?? loadStoredVIPFeedIDs()
+        let eligibleNew = newlyInserted.filter {
+            qualifiesForSmartFeedNotification($0, vipFeedIDs: effectiveVIPs, now: now)
+        }
+        guard !eligibleNew.isEmpty else { return [] }
+
+        let pool = allArticles.isEmpty ? eligibleNew : allArticles
+        let siftFeedIDs = Set(filteredArticles(from: pool, vipFeedIDs: effectiveVIPs).map(\.id))
+
+        let winners = eligibleNew
+            .filter { siftFeedIDs.contains($0.id) }
+            .sorted { lhs, rhs in
+                let lhsVIP = (lhs.feed?.id).map { effectiveVIPs.contains($0) } ?? false
+                let rhsVIP = (rhs.feed?.id).map { effectiveVIPs.contains($0) } ?? false
+                let lhsAge = max(0, now.timeIntervalSince(lhs.publicationDate) / 3_600)
+                let rhsAge = max(0, now.timeIntervalSince(rhs.publicationDate) / 3_600)
+                let lhsScore = computeScore(for: lhs, ageHours: lhsAge, isStarred: lhs.isStarred, isVIP: lhsVIP)
+                let rhsScore = computeScore(for: rhs, ageHours: rhsAge, isStarred: rhs.isStarred, isVIP: rhsVIP)
+                if lhsScore == rhsScore {
+                    return lhs.publicationDate > rhs.publicationDate
+                }
+                return lhsScore > rhsScore
+            }
+
+        return Array(winners.prefix(maxNotifications))
     }
 
     /// Evaluates whether an article title alone qualifies for a SIFT Feed notification.
@@ -474,22 +536,53 @@ public enum SmartFeedFilter {
         "/branded-content/"
     ]
 
+    private static let noiseRegex: NSRegularExpression? = {
+        let pattern = noiseMarkers
+            .map { NSRegularExpression.escapedPattern(for: $0) }
+            .joined(separator: "|")
+        return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }()
+
+    private static let promotionalURLRegex: NSRegularExpression? = {
+        let pattern = promotionalURLPathMarkers
+            .map { NSRegularExpression.escapedPattern(for: $0) }
+            .joined(separator: "|")
+        return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }()
+
+    private static let clickbaitRegex: NSRegularExpression? = {
+        let pattern = clickbaitMarkers
+            .map { NSRegularExpression.escapedPattern(for: $0) }
+            .joined(separator: "|")
+        return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }()
+
     private static func isPromotionalLink(_ link: String?) -> Bool {
-        guard let link, let url = URL(string: link) else { return false }
+        guard let link, !link.isEmpty else { return false }
+        if let regex = promotionalURLRegex {
+            let range = NSRange(link.startIndex..., in: link)
+            return regex.firstMatch(in: link, options: [], range: range) != nil
+        }
+        guard let url = URL(string: link) else { return false }
         let path = url.path.lowercased()
         return promotionalURLPathMarkers.contains { path.contains($0) }
     }
 
-    /// Detects unambiguous promotional/sponsored/ad boilerplate. Used both for
-    /// SIFT Feed ranking and for deciding what's genuinely safe to discard from
-    /// storage entirely (see `PromotionalCleanupStats`). Title-keyword coverage
-    /// only extends to the app's supported languages (English, Turkish, German,
-    /// French); passing `link` adds a language-independent structural check on
-    /// top, so callers with a URL on hand should always supply it.
+    /// Detects unambiguous promotional/sponsored/ad boilerplate. Used for
+    /// SIFT Feed ranking and filtering while keeping raw articles intact in All Articles.
+    /// Title-keyword coverage extends to the app's supported languages (English, Turkish,
+    /// German, French); passing `link` adds a language-independent structural check on top.
     public static func isHighConfidenceNoise(_ title: String, link: String? = nil) -> Bool {
-        let lower = title.lowercased()
-        if noiseMarkers.contains(where: lower.contains) {
-            return true
+        if let regex = noiseRegex {
+            let range = NSRange(title.startIndex..., in: title)
+            if regex.firstMatch(in: title, options: [], range: range) != nil {
+                return true
+            }
+        } else {
+            let lower = title.lowercased()
+            if noiseMarkers.contains(where: lower.contains) {
+                return true
+            }
         }
         return isPromotionalLink(link)
     }
@@ -515,13 +608,20 @@ public enum SmartFeedFilter {
     ]
 
     private static func isClickbait(_ title: String) -> Bool {
+        if let regex = clickbaitRegex {
+            let range = NSRange(title.startIndex..., in: title)
+            return regex.firstMatch(in: title, options: [], range: range) != nil
+        }
         let lower = title.lowercased()
         return clickbaitMarkers.contains { lower.contains($0) }
     }
 
     private static func canonicalURLKey(_ rawValue: String?) -> String? {
-        guard let rawValue,
-              var components = URLComponents(string: rawValue) else { return nil }
+        guard let rawValue, !rawValue.isEmpty else { return nil }
+        if !rawValue.contains("?") && !rawValue.contains("#") {
+            return rawValue
+        }
+        guard var components = URLComponents(string: rawValue) else { return nil }
         components.fragment = nil
         if let queryItems = components.queryItems, !queryItems.isEmpty {
             let filtered = queryItems.filter { item in
