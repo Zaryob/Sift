@@ -4,7 +4,7 @@ import AppIntents
 /// App Intent enabling Siri to generate and speak a personalized Sift briefing using Apple Intelligence.
 public struct ReadSiftBriefingIntent: AppIntent {
     public static var title: LocalizedStringResource = "Read Sift Briefing"
-    public static var description = IntentDescription("Reads a spoken news briefing of your unread articles using Apple Intelligence and Siri.")
+    public static var description = IntentDescription("Reads a spoken news briefing of your unread articles.")
     public static var openAppWhenRun: Bool = false
 
     public init() {}
@@ -42,7 +42,7 @@ public struct SummarizeLatestArticleIntent: AppIntent {
 /// Summarizes a specific Sift article selected through Siri or Shortcuts.
 public struct SummarizeArticleIntent: AppIntent {
     public static var title: LocalizedStringResource = "Summarize Article"
-    public static var description = IntentDescription("Summarizes a selected article using Apple Intelligence.")
+    public static var description = IntentDescription("Summarizes a selected article from your RSS feeds.")
     public static var openAppWhenRun: Bool = false
 
     @Parameter(title: "Article")
