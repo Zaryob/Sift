@@ -74,7 +74,6 @@ struct SiftApp: App {
         if UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") {
             NotificationManager.shared.requestAuthorization()
         }
-        BackgroundFeedScheduler.shared.syncOnLaunch()
         #endif
     }
 
@@ -128,13 +127,17 @@ struct SiftApp: App {
         WindowGroup {
             ContentView()
                 .tint(Color.siftAccent)
+                .task {
+                    BackgroundFeedScheduler.shared.syncOnLaunch()
+                }
         }
         .modelContainer(PersistenceController.shared.container)
         .backgroundTask(.appRefresh(BackgroundFeedScheduler.backgroundTaskIdentifier)) {
             await BackgroundFeedScheduler.shared.performBackgroundRefresh()
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .inactive || newPhase == .background {
+            // SwiftUI registers the task when it installs the scene.
+            if newPhase == .background {
                 BackgroundFeedScheduler.shared.scheduleAppRefresh()
             }
         }

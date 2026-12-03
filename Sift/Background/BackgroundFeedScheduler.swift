@@ -37,8 +37,8 @@ public final class BackgroundFeedScheduler: ObservableObject {
         self.refreshIntervalMinutes = max(0, stored)
         #if os(macOS)
         observeSystemWake()
-        #endif
         scheduleNextRefresh()
+        #endif
     }
 
     public func syncOnLaunch() {
@@ -81,9 +81,6 @@ public final class BackgroundFeedScheduler: ObservableObject {
         // 2. Sandboxed native macOS scheduler (nonisolated callback so background queue never traps MainActor)
         macActivityScheduler?.invalidate()
         macActivityScheduler = Self.makeMacActivityScheduler(interval: interval, service: service)
-        #elseif os(iOS)
-        // 2. Ensure iOS always has an active BGAppRefreshTaskRequest queued immediately
-        scheduleAppRefresh()
         #endif
     }
 
